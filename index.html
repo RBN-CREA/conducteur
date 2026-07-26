@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=0, viewport-fit=cover">
+<title>Conducteur Broadcast - Mobile Responsive</title>
+<script src="https://cdn.jsdelivr.net/npm/sortablejs@latest/Sortable.min.js"></script>
+
+<style>
+  :root {
+    --bg-dark: #121212;
+    --bg-panel: #1e1e1e;
+    --bg-row: #232323;
+    --bg-row-hover: #2a2a2a;
+    --border-color: #333;
+    --text-main: #e0e0e0;
+    --text-muted: #888;
+    --accent: #007acc;
+    
+    --color-plateau: #4caf50;
+    --color-magneto: #9c27b0;
+    --color-direct: #e24b4a;
+    --color-sonore: #ff9800;
+    --color-titre: #333;
+    --color-live: rgba(226, 75, 74, 0.2);
+    --color-scheduled: rgba(0, 172, 193, 0.15);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; }
+  
+  body { background-color: var(--bg-dark); color: var(--text-main); font-size: 14px; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+
+  /* --- HAUT DE PAGE --- */
+  .topbar { background-color: var(--bg-panel); border-bottom: 1px solid var(--border-color); padding: 15px 20px; display: flex; flex-direction: column; gap: 12px; flex-shrink: 0; position: sticky; top: 0; z-index: 1000; box-shadow: 0 4px 15px rgba(0,0,0,0.5); }
+  .topbar-main { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  .show-title-input { background: transparent; border: none; color: white; font-size: 22px; font-weight: 700; outline: none; width: 100%; text-overflow: ellipsis; }
+  .show-title-input:focus { border-bottom: 1px solid var(--accent); }
+  .master-clock { font-size: 26px; font-weight: bold; font-family: 'Monaco', monospace; color: #fff; letter-spacing: 1px; background: rgba(0,0,0,0.4); padding: 5px 12px; border-radius: 6px; white-space: nowrap; }
+
+  .metrics-panel { display: flex; gap: 10px; font-size: 13px; color: var(--text-muted); flex-wrap: wrap; align-items: center; }
+  .stat-badge { background: rgba(0,0,0,0.3); padding: 8px 12px; border-radius: 6px; border: 1px solid var(--border-color); display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .stat-badge.highlight { background: rgba(0, 122, 204, 0.1); border-color: var(--accent); }
+  .stat-badge.comblage-badge { flex-grow: 1; justify-content: center; font-size: 14px; border-width: 2px; }
+  
+  .metric-value { color: white; font-weight: bold; font-family: 'Monaco', monospace; font-size: 14px; }
+  .metric-value.warning { color: #e24b4a; }
+  .metric-value.good { color: #4caf50; }
+  .live-sync-tag { font-size: 10px; font-weight: bold; background: #e24b4a; color: white; padding: 2px 5px; border-radius: 4px; margin-left: 5px; animation: pulse 2s infinite;}
+  
+  @keyframes pulse { 0% { opacity: 1; } 50% { opacity: 0.5; } 100% { opacity: 1; } }
+  .time-input-header { background: transparent; border: none; color: white; font-family: 'Monaco', monospace; outline: none; font-size: 14px; font-weight: bold; width: 60px; }
+
+  /* --- BARRE D'OUTILS --- */
+  .toolbar { padding: 8px 20px; background-color: var(--bg-dark); display: flex; flex-wrap: wrap; gap: 10px; border-bottom: 1px solid var(--border-color); flex-shrink: 0; align-items: center;}
+  button { background: var(--bg-panel); border: 1px solid var(--border-color); color: var(--text-main); padding: 8px 12px; border-radius: 4px; cursor: pointer; font-size: 13px; transition: 0.1s; display: flex; align-items: center; gap: 5px; font-weight: 600;}
+  button:hover { background: #333; border-color: #555; }
+  button.primary { background: var(--accent); border-color: #005a9e; color: white; }
+  button.primary:hover { background: #008be6; }
+  
+  .legend { font-size: 12px; color: #888; display: flex; gap: 15px; flex-wrap: wrap; margin-left: 10px;}
+  .legend-item { display: flex; align-items: center; gap: 5px; }
+  .legend-color { width: 12px; height: 12px; border-radius: 3px; }
+  
+  /* --- CONTENEUR PRINCIPAL --- */
+  .main-wrapper { flex: 1; overflow: hidden; display: flex; flex-direction: column; position: relative; }
+  .table-scroll-container { flex: 1; overflow-x: hidden; overflow-y: hidden; display: flex; flex-direction: column; }
+  .grid-container { width: 100%; display: flex; flex-direction: column; height: 100%; }
+
+  /* Mises en page communes */
+  .grid-header { background-color: var(--bg-panel); border-bottom: 2px solid var(--border-color); font-size: 11px; text-transform: uppercase; color: var(--text-muted); font-weight: bold; letter-spacing: 0.5px; padding-top: 10px; padding-bottom: 10px; position: sticky; top: 0; z-index: 10; }
+  .grid-body { flex: 1; overflow-y: auto; overflow-x: hidden; padding-bottom: 80px; }
+  .row { background-color: var(--bg-row); border-bottom: 1px solid var(--border-color); align-items: center; transition: background 0.1s, border 0.1s; border-left: 4px solid transparent; }
+  .row:hover { background-color: var(--bg-row-hover); }
+  
+  .row.is-scheduled-now { background-color: var(--color-scheduled); border-left: 4px dashed #00acc1; padding-left: 6px; }
+  .row.is-live { background-color: var(--color-live); border-left: 4px solid var(--color-direct); padding-left: 6px; }
+  .row.is-live.is-scheduled-now { border-left: 4px solid #4caf50; background-color: rgba(76, 175, 80, 0.15); }
+  .row.is-header { background-color: #1a1a1a; border-top: 2px solid #000; border-bottom: 2px solid #000; margin-top: 15px; }
+
+  /* Cellules et Inputs */
+  .cell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: flex; align-items: center;}
+  .drag-handle { color: #555; cursor: grab; font-size: 20px; text-align: center; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; touch-action: none; }
+  .drag-handle:active { color: var(--accent); }
+  
+  .live-btn { width: 32px; height: 32px; border-radius: 50%; border: 2px solid #555; background: transparent; cursor: pointer; padding: 0; display: flex; justify-content: center; align-items: center; margin: 0 auto; transition: 0.2s;}
+  .row.is-live .live-btn { background: var(--color-direct); border-color: var(--color-direct); }
+  .row.is-live.is-scheduled-now .live-btn { background: #4caf50; border-color: #4caf50; }
+  
+  .time-calc { font-family: 'Monaco', monospace; font-size: 13px; font-weight: bold; color: #ddd; transition: color 0.2s; }
+  .time-calc.end-time { color: #777; font-weight: normal; }
+  .time-calc.back-time { color: #00acc1; font-weight: normal; font-style: italic; opacity: 0.7; }
+  .row.is-scheduled-now .time-calc { color: #00acc1; text-shadow: 0 0 8px rgba(0, 172, 193, 0.4); }
+  .row.is-live .time-calc { color: #fff; text-shadow: none; }
+
+  .inline-input { background: transparent; border: 1px solid transparent; color: var(--text-main); font-size: 14px; width: 100%; padding: 8px 4px; border-radius: 3px; outline: none; }
+  .inline-input:focus { border-color: var(--accent); background: rgba(0,0,0,0.4); }
+  .title-input { flex: 1; width: 100%; font-weight: 500; }
+  .row.is-header .inline-input.title-input { font-size: 15px; font-weight: bold; color: #fff; text-transform: uppercase; }
+
+  .time-input { font-family: 'Monaco', monospace; font-weight: bold; color: var(--accent); width: 100%; text-align: center; border: 1px solid #444; padding: 8px 2px; border-radius: 4px;}
+  .type-select { background: #111; color: #fff; border: 1px solid #444; padding: 8px 4px; border-radius: 4px; font-size: 11px; font-weight: bold; text-transform: uppercase; cursor: pointer; outline: none; width: 100%; }
+  
+  .type-plateau { color: var(--color-plateau); border-color: var(--color-plateau); }
+  .type-magneto { color: var(--color-magneto); border-color: var(--color-magneto); }
+  .type-direct { color: var(--color-direct); border-color: var(--color-direct); }
+  .type-sonore { color: var(--color-sonore); border-color: var(--color-sonore); }
+  .type-titre { background: var(--color-titre); color: #fff; border-color: #555; }
+
+  .status-badge-row { padding: 4px 10px; border-radius: 12px; font-size: 11px; font-weight: bold; flex-shrink: 0; margin-left:10px;}
+  .badge-overflow { background: rgba(226, 75, 74, 0.2); color: #e24b4a; border: 1px solid #e24b4a; }
+  .badge-ok { background: rgba(76, 175, 80, 0.1); color: #4caf50; border: 1px solid #4caf50; }
+
+  .actions { display: flex; gap: 5px; justify-content: flex-end; align-items: center;}
+  .icon-btn { background: transparent; border: none; color: #888; font-size: 20px; cursor: pointer; padding: 8px; }
+  
+  ::-webkit-scrollbar { width: 6px; height: 8px; }
+  ::-webkit-scrollbar-track { background: var(--bg-dark); }
+  ::-webkit-scrollbar-thumb { background: #555; border-radius: 4px; }
+  .sortable-ghost { opacity: 0.4; background-color: #000; }
+
+  /* =========================================
+     LAYOUT BUREAU (Écrans larges)
+     ========================================= */
+  @media (min-width: 769px) {
+    .table-scroll-container { overflow-x: auto; }
+    .grid-container { min-width: 1050px; }
+    .grid-header, .row {
+      display: grid; 
+      grid-template-columns: 40px 50px 75px 75px 75px 75px 120px 2.5fr 1.5fr 40px; 
+      gap: 10px; 
+      padding: 8px 10px; 
+    }
+  }
+
+  /* =========================================
+     LAYOUT MOBILE (Écrans < 768px)
+     Empilement des données pour éviter le scroll 
+     ========================================= */
+  @media (max-width: 768px) {
+    .topbar { padding: 10px; gap: 8px; }
+    .show-title-input { font-size: 18px; }
+    .master-clock { font-size: 20px; padding: 4px 8px; }
+    .metrics-panel { gap: 6px; }
+    .stat-badge { padding: 4px 8px; font-size: 11px; }
+    .stat-badge.mobile-hide { display: none; } 
+    .time-input-header { width: 50px; font-size: 12px;}
+    .metric-value { font-size: 12px; }
+    
+    .toolbar { flex-direction: column; align-items: stretch; padding: 10px; }
+    .toolbar-actions { display: flex; gap: 10px; width: 100%; }
+    .toolbar-actions button { flex: 1; justify-content: center; }
+    .legend { justify-content: center; width: 100%; margin: 5px 0 0 0; }
+
+    /* Redéfinition de la grille pour mobile */
+    .grid-header, .row {
+      display: grid;
+      /* Colonnes adaptées aux compteurs de temps */
+      grid-template-columns: 35px 40px 1fr 1fr 1fr 70px 35px;
+      grid-template-rows: auto auto auto;
+      gap: 4px 6px;
+      padding: 10px 5px;
+    }
+    
+    /* Placement des éléments dans la grille Mobile */
+    .cell-drag { grid-column: 1; grid-row: 1; justify-content: center; }
+    .cell-live { grid-column: 2; grid-row: 1; justify-content: center; }
+    .cell-debut { grid-column: 3; grid-row: 1; justify-content: center; }
+    .cell-back { grid-column: 4; grid-row: 1; justify-content: center; }
+    .cell-fin { grid-column: 5; grid-row: 1; justify-content: center; }
+    .cell-duree { grid-column: 6; grid-row: 1; }
+    .cell-actions { grid-column: 7; grid-row: 1; justify-content: center;}
+    
+    /* Le format et le sujet passent à la ligne en dessous ! */
+    .cell-format { grid-column: 1 / 3; grid-row: 2; align-items: flex-start; padding-top: 4px; }
+    .cell-sujet { grid-column: 3 / 8; grid-row: 2; width: 100%; flex-wrap: wrap;}
+    
+    /* Les notes techniques passent sur une 3ème ligne */
+    .cell-tech { grid-column: 1 / 8; grid-row: 3; }
+
+    /* Ajustement des tailles pour que tout rentre */
+    .time-calc { font-size: 11px; }
+    .time-input { padding: 6px 2px; font-size: 13px; }
+    
+    /* Le header suit la même logique */
+    .grid-header .cell-debut, .grid-header .cell-back, .grid-header .cell-fin, .grid-header .cell-duree { font-size: 9px; text-align: center; }
+    .grid-header .cell-format, .grid-header .cell-sujet, .grid-header .cell-tech { font-size: 10px; color: #555; }
+    
+    .row.is-header .back-time { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="topbar-main">
+    <input type="text" class="show-title-input" id="showTitle" value="TRANCHE MATINALE" onchange="saveData()">
+    <div class="master-clock" id="masterClock">00:00:00</div>
+  </div>
+  
+  <div class="metrics-panel">
+    <div class="stat-badge highlight">▶ DÉB: <input type="time" id="globalStartTime" class="time-input-header" value="08:00" onchange="renderGrid()"></div>
+    <div class="stat-badge highlight">🛑 FIN: <input type="time" id="globalEndTime" class="time-input-header" value="08:30" onchange="renderGrid()"></div>
+    <div class="stat-badge comblage-badge"><span id="comblageUI" class="metric-value">00:00:00</span></div>
+    <div class="stat-badge mobile-hide">PAD: <span id="totalPadUI" class="metric-value">00:00:00</span></div>
+    <div class="stat-badge mobile-hide">PAROLE: <span id="parolePrevueUI" class="metric-value">00:00:00</span></div>
+  </div>
+</div>
+
+<div class="toolbar">
+  <div class="toolbar-actions">
+    <button class="primary" onclick="addRow('plateau')">➕ Ligne</button>
+    <button onclick="addRow('titre')">📁 Chapitre</button>
+  </div>
+  <div class="legend">
+    <div class="legend-item"><div class="legend-color" style="border: 2px dashed #00acc1; background: rgba(0, 172, 193, 0.15);"></div> Théorique</div>
+    <div class="legend-item"><div class="legend-color" style="background: var(--color-direct);"></div> Diffusé</div>
+  </div>
+</div>
+
+<div class="main-wrapper">
+  <div class="table-scroll-container">
+    <div class="grid-container">
+      
+      <!-- En-tête avec les classes spécifiques pour le responsive -->
+      <div class="grid-header">
+        <div class="cell-drag"></div>
+        <div class="cell-live" style="text-align:center; font-size:9px;">ON AIR</div>
+        <div class="cell-debut">DÉBUT</div>
+        <div class="cell-back">BACK</div>
+        <div class="cell-fin">FIN</div>
+        <div class="cell-duree" style="text-align:center;">DURÉE</div>
+        <div class="cell-format">FORMAT</div>
+        <div class="cell-sujet">SUJET / SCRIPT</div>
+        <div class="cell-tech">NOTES RÉA / TECH</div>
+        <div class="cell-actions"></div>
+      </div>
+      
+      <div class="grid-body" id="gridBody"></div>
+      
+    </div>
+  </div>
+</div>
+
+<script>
+let rundownData = [
+  { id: '1', type: 'titre', duration: 600, title: 'LE JOURNAL', tech: '' },
+  { id: '2', type: 'plateau', duration: 45, title: 'Lancement', tech: 'Cam 1 + Prompteur' },
+  { id: '3', type: 'magneto', duration: 90, title: 'Sujet PAD A', tech: 'Serveur A' },
+  { id: '4', type: 'titre', duration: 180, title: 'LA CHRONIQUE', tech: '' },
+  { id: '5', type: 'sonore', duration: 30, title: 'Jingle + Lit', tech: 'Console Voie 4' },
+  { id: '6', type: 'plateau', duration: 200, title: 'Chroniqueur', tech: 'Cam 3' }
+];
+
+let activeRowId = null;
+let liveItemTakeTimeSec = null; 
+let sortableInstance = null;
+
+function updateClock() {
+  const now = new Date();
+  document.getElementById('masterClock').textContent = now.toLocaleTimeString('fr-FR');
+  const nowSec = now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
+  
+  document.querySelectorAll('.row:not(.is-header)').forEach(row => {
+    let start = parseInt(row.getAttribute('data-start'));
+    let end = parseInt(row.getAttribute('data-end'));
+    if (isNaN(start) || isNaN(end)) return;
+    
+    let checkSec = nowSec;
+    if (end < start) { end += 86400; if (checkSec < start) checkSec += 86400; }
+    
+    if (checkSec >= start && checkSec < end) row.classList.add('is-scheduled-now');
+    else row.classList.remove('is-scheduled-now');
+  });
+}
+setInterval(updateClock, 1000);
+
+function parseTimeToSeconds(timeStr) {
+  if(!timeStr) return 0;
+  if(timeStr.includes(':')) {
+    const parts = timeStr.split(':');
+    return (parseInt(parts[0], 10) || 0) * 3600 + (parseInt(parts[1], 10) || 0) * 60; 
+  }
+  return parseInt(timeStr, 10) || 0;
+}
+
+function parseDurationToSeconds(timeStr) {
+  if(!timeStr) return 0;
+  if(timeStr.includes(':')) {
+    const parts = timeStr.split(':');
+    return (parseInt(parts[0], 10) || 0) * 60 + (parseInt(parts[1], 10) || 0); 
+  }
+  return parseInt(timeStr, 10) || 0;
+}
+
+function formatSecondsToMMSS(seconds) {
+  let isNeg = seconds < 0;
+  let s = Math.abs(seconds);
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  return `${isNeg ? '-' : ''}${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+}
+
+function formatSecondsToHHMMSS(totalSeconds) {
+  if(totalSeconds < 0) totalSeconds = 0; 
+  const h = Math.floor(totalSeconds / 3600) % 24;
+  const m = Math.floor((totalSeconds % 3600) / 60);
+  const s = totalSeconds % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+function renderGrid() {
+  const container = document.getElementById('gridBody');
+  container.innerHTML = '';
+  
+  const startSeconds = parseTimeToSeconds(document.getElementById('globalStartTime').value);
+  const hardOutSeconds = parseTimeToSeconds(document.getElementById('globalEndTime').value);
+  
+  let totalTimeAvailable = hardOutSeconds - startSeconds;
+  if(totalTimeAvailable < 0) totalTimeAvailable += 86400; 
+
+  let chapterSums = {};
+  let currentChapterId = null;
+  let totalPadSeconds = 0;
+  let totalParolePrevue = 0;
+  let totalElementsDuration = 0;
+
+  rundownData.forEach(item => {
+    if (item.type === 'titre') {
+      currentChapterId = item.id;
+      chapterSums[currentChapterId] = 0;
+    } else {
+      let dur = parseInt(item.duration) || 0;
+      totalElementsDuration += dur;
+      if (currentChapterId) chapterSums[currentChapterId] += dur;
+      if (item.type === 'magneto' || item.type === 'sonore') totalPadSeconds += dur;
+      if (item.type === 'plateau' || item.type === 'direct') totalParolePrevue += dur;
+    }
+  });
+
+  let currentBackTime = hardOutSeconds;
+  for (let i = rundownData.length - 1; i >= 0; i--) {
+    let item = rundownData[i];
+    if (item.type !== 'titre') {
+      currentBackTime -= (parseInt(item.duration) || 0);
+      item._calculatedBackTime = currentBackTime;
+    } else {
+      item._calculatedBackTime = currentBackTime; 
+    }
+  }
+
+  let currentStartSeconds = startSeconds;
+  let liveDelaySeconds = 0; 
+  
+  rundownData.forEach((item) => {
+    let isHeader = item.type === 'titre';
+    let startSecAttr = currentStartSeconds;
+    
+    if (activeRowId === item.id && liveItemTakeTimeSec !== null && !isHeader) {
+      let diff = liveItemTakeTimeSec - startSecAttr;
+      if (diff < -40000) diff += 86400; 
+      if (diff > 40000) diff -= 86400;
+      liveDelaySeconds = diff;
+    }
+
+    let rowStartStr = formatSecondsToHHMMSS(currentStartSeconds);
+    let rowBackStr = formatSecondsToHHMMSS(item._calculatedBackTime);
+    let rowEndStr = "";
+    let statusBadge = "";
+    let endSecAttr = 0;
+    
+    if (isHeader) {
+      let targetDuration = parseInt(item.duration) || 0;
+      let actualSum = chapterSums[item.id] || 0;
+      let diff = targetDuration - actualSum;
+      endSecAttr = currentStartSeconds + actualSum;
+      rowEndStr = formatSecondsToHHMMSS(endSecAttr);
+      if (targetDuration > 0) {
+        if (diff < 0) statusBadge = `<span class="status-badge-row badge-overflow">⚠️ +${formatSecondsToMMSS(Math.abs(diff))}</span>`;
+        else if (diff > 0) statusBadge = `<span class="status-badge-row badge-ok">✓ ${formatSecondsToMMSS(diff)}</span>`;
+      }
+    } else {
+      let elementDuration = parseInt(item.duration) || 0;
+      endSecAttr = currentStartSeconds + elementDuration;
+      rowEndStr = formatSecondsToHHMMSS(endSecAttr);
+      currentStartSeconds += elementDuration; 
+    }
+
+    const row = document.createElement('div');
+    row.className = `row ${isHeader ? 'is-header' : ''} ${activeRowId === item.id ? 'is-live' : ''}`;
+    row.setAttribute('data-id', item.id);
+    row.setAttribute('data-start', startSecAttr);
+    row.setAttribute('data-end', endSecAttr);
+
+    const types = [
+      {val: 'plateau', label: 'Plateau'}, {val: 'magneto', label: 'Magnéto'},
+      {val: 'direct', label: 'Direct Ext'}, {val: 'sonore', label: 'Sonore'},
+      {val: 'titre', label: 'CHAPITRE'}
+    ];
+    let typeOptions = types.map(t => `<option value="${t.val}" ${item.type === t.val ? 'selected' : ''}>${t.label}</option>`).join('');
+
+    // Assignation des classes pour le mapping Mobile
+    row.innerHTML = `
+      <div class="cell cell-drag"><div class="drag-handle">☰</div></div>
+      <div class="cell cell-live">${!isHeader ? `<button class="live-btn" onclick="toggleLive('${item.id}')"></button>` : ''}</div>
+      <div class="cell cell-debut time-calc">${rowStartStr}</div>
+      <div class="cell cell-back time-calc back-time">${rowBackStr}</div>
+      <div class="cell cell-fin time-calc end-time">${rowEndStr}</div>
+      <div class="cell cell-duree">
+        <input type="text" class="inline-input time-input" value="${formatSecondsToMMSS(item.duration)}" 
+               onchange="updateDuration('${item.id}', this.value)" onfocus="this.select()">
+      </div>
+      <div class="cell cell-format">
+        <select class="type-select type-${item.type}" onchange="updateType('${item.id}', this.value)">${typeOptions}</select>
+      </div>
+      <div class="cell cell-sujet">
+        <input type="text" class="inline-input title-input" value="${item.title}" placeholder="Titre..." onchange="updateField('${item.id}', 'title', this.value)">
+        ${isHeader ? statusBadge : ''}
+      </div>
+      <div class="cell cell-tech">
+        ${!isHeader ? `<input type="text" class="inline-input tech-input" value="${item.tech || ''}" placeholder="Notes techniques (Cam, Son, Média)..." onchange="updateField('${item.id}', 'tech', this.value)">` : ''}
+      </div>
+      <div class="cell cell-actions actions">
+        <button class="icon-btn" onclick="deleteRow('${item.id}')">✕</button>
+      </div>
+    `;
+    container.appendChild(row);
+  });
+
+  document.getElementById('totalPadUI').textContent = formatSecondsToHHMMSS(totalPadSeconds);
+  document.getElementById('parolePrevueUI').textContent = formatSecondsToHHMMSS(totalParolePrevue);
+  
+  let comblageSeconds = totalTimeAvailable - totalElementsDuration - liveDelaySeconds;
+  let comblageEl = document.getElementById('comblageUI');
+  
+  if(comblageSeconds < 0) {
+    comblageEl.innerHTML = `RETARD ${formatSecondsToMMSS(comblageSeconds)}`;
+    comblageEl.className = "metric-value warning"; 
+  } else {
+    comblageEl.innerHTML = `À COMBLER ${formatSecondsToMMSS(comblageSeconds)}`;
+    comblageEl.className = "metric-value good"; 
+  }
+  
+  if (activeRowId !== null) comblageEl.innerHTML += ` <span class="live-sync-tag">AJUSTÉ</span>`;
+
+  saveData();
+  updateClock(); 
+}
+
+function initSortable() {
+  const container = document.getElementById('gridBody');
+  sortableInstance = new Sortable(container, {
+    handle: '.drag-handle',
+    animation: 150,
+    ghostClass: 'sortable-ghost',
+    delay: 100, /* Léger délai pour éviter les drags accidentels sur mobile en scrollant */
+    delayOnTouchOnly: true,
+    onEnd: function (evt) {
+      const movedItem = rundownData.splice(evt.oldIndex, 1)[0];
+      rundownData.splice(evt.newIndex, 0, movedItem);
+      renderGrid();
+    }
+  });
+}
+
+function updateDuration(id, valueStr) {
+  const item = rundownData.find(i => i.id === id);
+  if(item) { item.duration = parseDurationToSeconds(valueStr); renderGrid(); }
+}
+
+function updateField(id, field, value) {
+  const item = rundownData.find(i => i.id === id);
+  if(item) { item[field] = value; saveData(); }
+}
+
+function updateType(id, typeVal) {
+  const item = rundownData.find(i => i.id === id);
+  if(item) {
+    item.type = typeVal;
+    if(typeVal === 'titre' && item.duration === 0) item.duration = 600; 
+    renderGrid();
+  }
+}
+
+function addRow(type = 'plateau') {
+  rundownData.push({
+    id: Date.now().toString(), type: type, duration: type === 'titre' ? 600 : 30,
+    title: type === 'titre' ? 'CHAPITRE' : '', tech: ''
+  });
+  renderGrid();
+  document.getElementById('gridBody').scrollTop = document.getElementById('gridBody').scrollHeight;
+}
+
+function deleteRow(id) {
+  rundownData = rundownData.filter(i => i.id !== id);
+  if(activeRowId === id) { activeRowId = null; liveItemTakeTimeSec = null; }
+  renderGrid();
+}
+
+function toggleLive(id) {
+  if (activeRowId === id) {
+    activeRowId = null; liveItemTakeTimeSec = null;
+  } else {
+    activeRowId = id;
+    const now = new Date();
+    liveItemTakeTimeSec = now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
+  }
+  renderGrid();
+}
+
+function clearAll() {
+  if(confirm("Tout supprimer ?")) { rundownData = []; activeRowId = null; liveItemTakeTimeSec = null; renderGrid(); }
+}
+
+function saveData() {
+  localStorage.setItem('shofloStyleDataV8', JSON.stringify({
+    title: document.getElementById('showTitle').value,
+    start: document.getElementById('globalStartTime').value,
+    end: document.getElementById('globalEndTime').value,
+    items: rundownData
+  }));
+}
+
+function loadData() {
+  const saved = localStorage.getItem('shofloStyleDataV8');
+  if(saved) {
+    try {
+      const data = JSON.parse(saved);
+      document.getElementById('showTitle').value = data.title || 'TRANCHE MATINALE';
+      document.getElementById('globalStartTime').value = data.start || '08:00';
+      document.getElementById('globalEndTime').value = data.end || '08:30';
+      if(data.items && data.items.length > 0) rundownData = data.items;
+    } catch(e) {}
+  }
+  renderGrid();
+  initSortable();
+}
+
+loadData();
+</script>
+
+</body>
+</html>
