@@ -46,6 +46,8 @@
   .metric-value.warning { color: #e24b4a; }
   .metric-value.good { color: #4caf50; }
   .live-sync-tag { font-size: 10px; font-weight: bold; background: #e24b4a; color: white; padding: 2px 5px; border-radius: 4px; margin-left: 5px; animation: pulse 2s infinite;}
+  .live-sync-tag.rehearsal { background: #ff9800; animation: none; }
+  .time-calc, .time-input, .master-clock, .metric-value { font-variant-numeric: tabular-nums; }
   
   @keyframes pulse { 0% { opacity: 1; } 50% { opacity: 0.5; } 100% { opacity: 1; } }
   .time-input-header { background: transparent; border: none; color: white; font-family: 'Monaco', monospace; outline: none; font-size: 14px; font-weight: bold; width: 60px; }
@@ -181,11 +183,24 @@
     .time-calc { font-size: 11px; }
     .time-input { padding: 6px 2px; font-size: 13px; }
     
-    /* Le header suit la même logique */
+    /* En-tête compact : une seule ligne de colonnes de temps */
+    .grid-header {
+      grid-template-rows: auto;
+      padding: 6px 5px;
+    }
     .grid-header .cell-debut, .grid-header .cell-back, .grid-header .cell-fin, .grid-header .cell-duree { font-size: 9px; text-align: center; }
-    .grid-header .cell-format, .grid-header .cell-sujet, .grid-header .cell-tech { font-size: 10px; color: #555; }
+    .grid-header .cell-format,
+    .grid-header .cell-sujet,
+    .grid-header .cell-tech { display: none; }
     
     .row.is-header .back-time { display: none; }
+  }
+
+  @media (max-width: 400px) {
+    .time-calc { font-size: 10px; }
+    .grid-header, .row {
+      grid-template-columns: 30px 36px 1fr 1fr 1fr 64px 30px;
+    }
   }
 </style>
 </head>
@@ -256,10 +271,8 @@ let liveItemTakeTimeSec = null;
 let sortableInstance = null;
 
 function updateClock() {
-  const now = new Date();
-  document.getElementById('masterClock').textContent = now.toLocaleTimeString('fr-FR');
-  const nowSec = now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
-  
+  const nowSec = nowSeconds();
+  document.getElementById('masterClock').textContent = formatSecondsToHHMMSS(nowSec);
   document.querySelectorAll('.row:not(.is-header)').forEach(row => {
     let start = parseInt(row.getAttribute('data-start'));
     let end = parseInt(row.getAttribute('data-end'));
@@ -281,6 +294,32 @@ function parseTimeToSeconds(timeStr) {
     return (parseInt(parts[0], 10) || 0) * 3600 + (parseInt(parts[1], 10) || 0) * 60; 
   }
   return parseInt(timeStr, 10) || 0;
+}
+
+function nowSeconds() {
+  const now = new Date();
+  return now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
+}
+
+/** True when wall-clock is near the planned show (pre-roll + overrun). */
+function isInShowWindow(nowSec, startSec, endSec) {
+  let start = startSec;
+  let end = endSec;
+  let now = nowSec;
+  if (end <= start) end += 86400;
+  const windowStart = start - 10 * 60;
+  const windowEnd = end + 2 * 3600;
+  if (now < windowStart - 12 * 3600) now += 86400;
+  return now >= windowStart && now <= windowEnd;
+}
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
 }
 
 function parseDurationToSeconds(timeStr) {
@@ -360,6 +399,8 @@ function renderGrid() {
       if (diff < -40000) diff += 86400; 
       if (diff > 40000) diff -= 86400;
       liveDelaySeconds = diff;
+      currentStartSeconds = liveItemTakeTimeSec;
+      startSecAttr = currentStartSeconds;
     }
 
     let rowStartStr = formatSecondsToHHMMSS(currentStartSeconds);
@@ -413,11 +454,11 @@ function renderGrid() {
         <select class="type-select type-${item.type}" onchange="updateType('${item.id}', this.value)">${typeOptions}</select>
       </div>
       <div class="cell cell-sujet">
-        <input type="text" class="inline-input title-input" value="${item.title}" placeholder="Titre..." onchange="updateField('${item.id}', 'title', this.value)">
+        <input type="text" class="inline-input title-input" value="${escapeHtml(item.title)}" placeholder="Titre..." onchange="updateField('${item.id}', 'title', this.value)">
         ${isHeader ? statusBadge : ''}
       </div>
       <div class="cell cell-tech">
-        ${!isHeader ? `<input type="text" class="inline-input tech-input" value="${item.tech || ''}" placeholder="Notes techniques (Cam, Son, Média)..." onchange="updateField('${item.id}', 'tech', this.value)">` : ''}
+        ${!isHeader ? `<input type="text" class="inline-input tech-input" value="${escapeHtml(item.tech || '')}" placeholder="Notes techniques (Cam, Son, Média)..." onchange="updateField('${item.id}', 'tech', this.value)">` : ''}
       </div>
       <div class="cell cell-actions actions">
         <button class="icon-btn" onclick="deleteRow('${item.id}')">✕</button>
@@ -440,7 +481,11 @@ function renderGrid() {
     comblageEl.className = "metric-value good"; 
   }
   
-  if (activeRowId !== null) comblageEl.innerHTML += ` <span class="live-sync-tag">AJUSTÉ</span>`;
+  if (activeRowId !== null && liveItemTakeTimeSec !== null) {
+    comblageEl.innerHTML += ` <span class="live-sync-tag">AJUSTÉ</span>`;
+  } else if (activeRowId !== null) {
+    comblageEl.innerHTML += ` <span class="live-sync-tag rehearsal">RÉPÉTITION</span>`;
+  }
 
   saveData();
   updateClock(); 
@@ -501,8 +546,14 @@ function toggleLive(id) {
     activeRowId = null; liveItemTakeTimeSec = null;
   } else {
     activeRowId = id;
-    const now = new Date();
-    liveItemTakeTimeSec = now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
+    const startSeconds = parseTimeToSeconds(document.getElementById('globalStartTime').value);
+    const hardOutSeconds = parseTimeToSeconds(document.getElementById('globalEndTime').value);
+    const nowSec = nowSeconds();
+    if (isInShowWindow(nowSec, startSeconds, hardOutSeconds)) {
+      liveItemTakeTimeSec = nowSec;
+    } else {
+      liveItemTakeTimeSec = null;
+    }
   }
   renderGrid();
 }
